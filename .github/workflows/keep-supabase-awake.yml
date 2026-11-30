@@ -1,0 +1,41 @@
+# Keeps the Old Image Helper database (Supabase free plan) from pausing.
+# Supabase pauses free projects after ~7 days without activity, so this
+# reads from the database every 2 days. If the read fails (e.g. the project
+# is already paused), the run fails and GitHub emails the repo owner.
+name: Keep Supabase awake
+
+on:
+  schedule:
+    - cron: "17 4 */2 * *"   # every 2 days, 06:17 South African time
+  workflow_dispatch:          # lets you run it by hand from the Actions tab
+
+permissions:
+  contents: write
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read from Supabase
+        run: |
+          KEY=$(grep -oP "SUPABASE_ANON_KEY = '\K[^']+" index.html)
+          CODE=$(curl -s -o /dev/null -w '%{http_code}' \
+            "https://qkrzhfwiodyuovrposop.supabase.co/rest/v1/app_data?select=key&limit=1" \
+            -H "apikey: $KEY" -H "Authorization: Bearer $KEY")
+          echo "Supabase answered HTTP $CODE"
+          test "$CODE" = "200"
+
+      # GitHub switches off schedules in repos with no commits for 60 days.
+      # A tiny commit on the 1st of each month keeps this one running.
+      - name: Monthly heartbeat commit
+        if: github.event_name == 'schedule'
+        run: |
+          if [ "$(date -u +%d)" = "01" ]; then
+            date -u +"%Y-%m-%d %H:%M UTC" > .keepalive
+            git config user.name "keepalive-bot"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add .keepalive
+            git commit -m "Keep-alive heartbeat" && git push
+          fi
