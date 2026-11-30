@@ -1,11 +1,9 @@
-# Runs the safety check on every change. A change can only go live
-# (be merged into main) if this check passes.
+# Runs the safety check on every pushed version, on any branch.
+# main is locked so it can only move to a version that passed this check.
 name: Check app
 
 on:
-  pull_request:
   push:
-    branches: [main]
   workflow_dispatch:
 
 permissions:

@@ -40,9 +40,14 @@ The owner is not a developer and asks Claude to make changes in plain language.
   that exist on the server but not in the open tab. Keep this behaviour.
 
 ## How changes reach the app (preview first, then publish)
-- `main` is locked: it only changes through a pull request that passes the
-  "Check app" safety check (`.github/workflows/check-app.yml` → `.github/check_app.py`).
-  No direct pushes, no force-pushes. Don't remove the check or the lock without the owner's yes.
+- `main` is locked (GitHub ruleset): it can only move to a commit that has already
+  passed the "Check app" safety check (`.github/workflows/check-app.yml` →
+  `.github/check_app.py`, runs on every push to any branch). No force-pushes, no deleting.
+  Don't remove the check or the lock without the owner's yes.
+- Publishing = push the change to a branch, wait for "Check app" to pass on that commit
+  (Actions tab, or `git ls-remote` + the commit's check status), then push that SAME
+  commit to `main` (`git push origin <branch>:main`, fast-forward). Pull requests are not
+  needed (the connector can't create them on this account).
 - `preview.html` is a copy of the app with saving switched off (`PREVIEW_MODE`): it shows
   real data, a "PREVIEW" banner, and refuses every save. Live at
   https://stiaanxoi.github.io/Old-Image-Helper/preview.html
@@ -54,19 +59,20 @@ The owner is not a developer and asks Claude to make changes in plain language.
 ## Safe change routine
 1. Restate the request in plain words and say which parts of the app it touches.
 2. Back up: note the current commit of `main`; for data changes, save the affected rows.
-3. On a new branch, change `preview.html` ONLY. Open a pull request; wait for
-   "Check app" to pass (fix and push again if it fails); merge it. This updates only the preview.
+3. On a new branch, change `preview.html` ONLY. Push the branch, wait for "Check app"
+   to pass (fix and push again if it fails), then push that commit to `main`.
+   This updates only the preview.
 4. Wait about a minute, open the preview yourself and check the changed screen works
    with no console errors. Then send the owner the preview link and say in one or two
    plain sentences what to look at. Nothing they do there is saved.
 5. Ask "Shall I publish it?". Only on a yes: new branch, copy `preview.html` over
-   `index.html`, pull request, wait for the check, merge.
+   `index.html`, push, wait for the check, push that commit to `main`.
 6. After about a minute, open the live app and confirm the change is there.
    Tell the owner to press Ctrl+Shift+R if their screen still shows the old version.
 
 ## Undoing things
 - App change: copy `index.html` (and `preview.html`) back from the `last-good` branch or an
-  earlier commit, through a pull request (ask first). "Go back to the last good version"
+  earlier commit, on a branch that passes the check (ask first). "Go back to the last good version"
   means the `last-good` branch.
 - Data: find the right version in `app_data_history`
   (`select changed_at, jsonb_array_length(value) from app_data_history where key = '<list>' order by changed_at desc`),
