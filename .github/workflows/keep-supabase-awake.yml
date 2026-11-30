@@ -27,15 +27,21 @@ jobs:
           echo "Supabase answered HTTP $CODE"
           test "$CODE" = "200"
 
-      # GitHub switches off schedules in repos with no commits for 60 days.
-      # A tiny commit on the 1st of each month keeps this one running.
+      # GitHub switches off schedules in repos with no activity for 60 days.
+      # A tiny commit on the 1st of each month keeps this one running. It goes to
+      # its own "keepalive" branch, so the live app (main) is never touched.
       - name: Monthly heartbeat commit
         if: github.event_name == 'schedule'
         run: |
           if [ "$(date -u +%d)" = "01" ]; then
-            date -u +"%Y-%m-%d %H:%M UTC" > .keepalive
             git config user.name "keepalive-bot"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            if git fetch --depth=1 origin keepalive; then
+              git checkout -B keepalive FETCH_HEAD
+            else
+              git switch --orphan keepalive
+            fi
+            date -u +"%Y-%m-%d %H:%M UTC" > .keepalive
             git add .keepalive
-            git commit -m "Keep-alive heartbeat" && git push
+            git commit -m "Keep-alive heartbeat" && git push origin keepalive
           fi

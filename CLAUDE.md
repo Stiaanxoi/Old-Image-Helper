@@ -22,8 +22,10 @@ The owner is not a developer and asks Claude to make changes in plain language.
   each holding a JSON array. The app reads and writes with the public anon key in
   `index.html`. There is no login (the owner chose this).
 - Keep-alive: `.github/workflows/keep-supabase-awake.yml` reads the database every
-  2 days so the free Supabase project doesn't pause, and writes `.keepalive` on the
-  1st of each month so GitHub keeps the schedule switched on.
+  2 days so the free Supabase project doesn't pause, and on the 1st of each month
+  commits `.keepalive` to its own `keepalive` branch (never `main`) so GitHub keeps the
+  schedule switched on. If GitHub ever emails that the schedule was disabled, re-enable
+  it under Actions → Keep Supabase awake.
 - Weekly backup: a scheduled task on the office PC saves the whole database to
   `OneDrive\Desktop\Claude Projects\Old Image\backups\` every week.
 
@@ -37,18 +39,35 @@ The owner is not a developer and asks Claude to make changes in plain language.
 - `index.html` refuses to save if its pre-save read fails, and merges in any records
   that exist on the server but not in the open tab. Keep this behaviour.
 
+## How changes reach the app (preview first, then publish)
+- `main` is locked: it only changes through a pull request that passes the
+  "Check app" safety check (`.github/workflows/check-app.yml` → `.github/check_app.py`).
+  No direct pushes, no force-pushes. Don't remove the check or the lock without the owner's yes.
+- `preview.html` is a copy of the app with saving switched off (`PREVIEW_MODE`): it shows
+  real data, a "PREVIEW" banner, and refuses every save. Live at
+  https://stiaanxoi.github.io/Old-Image-Helper/preview.html
+- `index.html` is the real app. It must always contain the same code as `preview.html`
+  once a change is published (the preview switch reads the file name).
+- `last-good` branch = the last version known to work. Move it forward (fast-forward to
+  `main`) after a change has been published and the owner is happy with it.
+
 ## Safe change routine
 1. Restate the request in plain words and say which parts of the app it touches.
 2. Back up: note the current commit of `main`; for data changes, save the affected rows.
-3. Make the change on a branch, not on `main`.
-4. Check it: the page loads with no console errors, and the changed screen works.
-   Never test against real data in a way that saves; read-only checks only.
-5. Show the owner what changed and ask "Publish this?". Merge to `main` only on a yes.
-6. After publishing, open the live app and confirm the change is there.
+3. On a new branch, change `preview.html` ONLY. Open a pull request; wait for
+   "Check app" to pass (fix and push again if it fails); merge it. This updates only the preview.
+4. Wait about a minute, open the preview yourself and check the changed screen works
+   with no console errors. Then send the owner the preview link and say in one or two
+   plain sentences what to look at. Nothing they do there is saved.
+5. Ask "Shall I publish it?". Only on a yes: new branch, copy `preview.html` over
+   `index.html`, pull request, wait for the check, merge.
+6. After about a minute, open the live app and confirm the change is there.
+   Tell the owner to press Ctrl+Shift+R if their screen still shows the old version.
 
 ## Undoing things
-- App change: revert the commit on `main` (ask first), or restore `index.html` from an
-  earlier commit.
+- App change: copy `index.html` (and `preview.html`) back from the `last-good` branch or an
+  earlier commit, through a pull request (ask first). "Go back to the last good version"
+  means the `last-good` branch.
 - Data: find the right version in `app_data_history`
   (`select changed_at, jsonb_array_length(value) from app_data_history where key = '<list>' order by changed_at desc`),
   show the owner what would come back, and only on a yes write it back to `app_data`.
