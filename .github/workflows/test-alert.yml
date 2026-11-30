@@ -1,0 +1,37 @@
+# Sends the owner a test alert email, exactly the way a real alert arrives,
+# then closes it a minute later. Only runs when started by hand
+# (Actions → Test alert email → Run workflow). Nothing in the app or data changes.
+name: Test alert email
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Send the test alert
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > alert.md <<'EOF'
+          @Stiaanxoi **This is only a test. Nothing is wrong, and you don't need to do anything.**
+
+          This is what an Old Image app alert looks like. If the app's database ever stops answering, or the weekly backup fails, you'll get an email like this one with simple steps to follow.
+
+          This test closes itself in about a minute.
+          EOF
+          bash .github/alert.sh open "Old Image app: TEST alert (nothing is wrong)" alert.md
+
+      - name: Wait a minute, then close it
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sleep 60
+          bash .github/alert.sh close "Old Image app: TEST alert (nothing is wrong)"
