@@ -1067,6 +1067,24 @@ function fitDims(nw, nh, maxDim){
    btnRemovePhoto, fileCamera, fileLibrary, photoEditorArea).
    Returns { getPhotoData() } so the form's Save handler can read the
    final result at submit time. */
+/* Uploads a finished photo (a data: URL) to the public "photos" bucket and
+   returns its web link, or null if it could not (offline, preview, etc.).
+   The bucket only allows adding files: nobody can delete or replace them. */
+async function uploadPhoto(dataUrl){
+  if(PREVIEW_MODE || !dataUrl || !/^data:image\//.test(dataUrl)) return null;
+  try{
+    const blob = await (await fetch(dataUrl)).blob();
+    const ext = blob.type === 'image/png' ? 'png' : 'jpg';
+    const path = `${new Date().toISOString().slice(0,7)}/${Date.now()}-${Math.random().toString(36).slice(2,8)}.${ext}`;
+    const { error } = await sb.storage.from('photos').upload(path, blob, { contentType: blob.type, cacheControl: '31536000', upsert: false });
+    if(error) throw error;
+    return sb.storage.from('photos').getPublicUrl(path).data.publicUrl;
+  }catch(e){
+    console.warn('Photo upload failed, keeping the photo inside the record instead.', e);
+    return null;
+  }
+}
+
 function initPhotoEditor(existingPhotoUrl){
   let photoData = existingPhotoUrl || null;
   let baseBitmap = null, editCanvas = null, ctx = null;
@@ -1102,7 +1120,9 @@ function initPhotoEditor(existingPhotoUrl){
   btnEdit.addEventListener('click', ()=>{
     if(!photoData) return;
     const img = new Image();
+    if(!/^data:/.test(photoData)) img.crossOrigin = 'anonymous';  /* stored photo: allow re-editing */
     img.onload = ()=> openEditorWithImage(img);
+    img.onerror = ()=> toast('Could not open this photo to edit. Take a new one instead.', true);
     img.src = photoData;
   });
 
@@ -1139,9 +1159,16 @@ function initPhotoEditor(existingPhotoUrl){
       const fctx = finalCanvas.getContext('2d');
       fctx.drawImage(baseBitmap, 0, 0);
       texts.forEach(t => paintText(fctx, t, false));
-      photoData = finalCanvas.toDataURL('image/jpeg', 0.78);
+      const dataUrl = finalCanvas.toDataURL('image/jpeg', 0.78);
+      photoData = dataUrl;
       updatePreview();
       editArea.style.display='none'; editArea.innerHTML='';
+      /* Put the photo in Supabase Storage and keep only its link, so the
+         lists stay small. Until the upload finishes (or if it fails) the
+         photo itself is kept, exactly as before. */
+      uploadPhoto(dataUrl).then(url=>{
+        if(url && photoData === dataUrl){ photoData = url; updatePreview(); }
+      });
     });
   }
 

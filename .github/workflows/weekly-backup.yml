@@ -53,6 +53,20 @@ jobs:
               print(f"{k}: {len(v) if isinstance(v, list) else 'not a list'} records")
           PY
 
+      - name: Download the photos the data points to
+        continue-on-error: true   # a missing photo must not stop the data backup
+        run: |
+          DAY=${{ steps.fetch.outputs.day }}
+          mkdir -p backup/photos
+          grep -oE 'https://qkrzhfwiodyuovrposop\.supabase\.co/storage/v1/object/public/photos/[A-Za-z0-9._/-]+' \
+            "backup/app_data-$DAY.json" | sort -u > backup/photo-links.txt || true
+          ok=0; bad=0
+          while read -r url; do
+            name=$(echo "${url#*/public/photos/}" | tr '/' '_')
+            if curl -sf --max-time 60 -o "backup/photos/$name" "$url"; then ok=$((ok+1)); else bad=$((bad+1)); echo "Could not download $url"; fi
+          done < backup/photo-links.txt
+          echo "Photos saved: $ok, could not download: $bad"
+
       - name: Keep the backup (90 days)
         uses: actions/upload-artifact@v4
         with:
