@@ -97,6 +97,7 @@ nav.tabs{flex:1;padding:14px 10px;display:flex;flex-direction:column;gap:2px;}
   background:linear-gradient(180deg, rgba(255,255,255,0.015), transparent);
 }
 .topbar h2{font-size:24px;text-transform:uppercase;}
+.topbar h2.big-title{font-size:36px;}
 .topbar .sub{color:var(--text-faint);font-size:12.5px;margin-top:3px;font-family:'IBM Plex Mono';}
 .view{padding:28px 32px 60px;display:none;}
 .view.active{display:block;}
@@ -368,6 +369,7 @@ td.num{font-family:'IBM Plex Mono';color:var(--text);}
   .view{padding:14px 12px 30px;}
   .topbar{padding:14px 12px;position:sticky;top:0;background:var(--bg);z-index:10;}
   .topbar h2{font-size:19px;}
+  .topbar h2.big-title{font-size:28px;}
   .topbar .sub{font-size:11px;}
 
   .toolbar{flex-direction:column;align-items:stretch;gap:8px;}
@@ -1023,6 +1025,7 @@ document.getElementById('navTabs').addEventListener('click', (e)=>{
   document.querySelectorAll('.view').forEach(v=>v.classList.remove('active'));
   document.getElementById('view-' + tab).classList.add('active');
   document.getElementById('viewTitle').textContent = titles[tab][0];
+  document.getElementById('viewTitle').classList.toggle('big-title', tab === 'inventory');
   document.getElementById('viewSub').textContent = titles[tab][1];
 });
 
