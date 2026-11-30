@@ -11,6 +11,10 @@ The owner is not a developer and asks Claude to make changes in plain language.
 - Prefer adding over replacing. When something must be replaced, say exactly what
   will change before doing it.
 - Explain changes in plain words. No jargon unless the owner asks.
+- Work in the Claude project "Old Image Helper". Keep one task per chat. When a task is
+  finished, or the chat is getting long, update the project's handoff notes
+  (`claude/old-image-helper-handoff.md`) and tell the owner plainly:
+  "Please start a new chat in the Old Image Helper project for the next thing."
 
 ## Where things live
 - Live app: https://stiaanxoi.github.io/Old-Image-Helper/
@@ -27,7 +31,8 @@ The owner is not a developer and asks Claude to make changes in plain language.
   schedule switched on. If GitHub ever emails that the schedule was disabled, re-enable
   it under Actions → Keep Supabase awake.
 - Weekly backup: a scheduled task on the office PC saves the whole database to
-  `OneDrive\Desktop\Claude Projects\Old Image\backups\` every week.
+  `OneDrive\Desktop\Claude Projects\Old Image Helper\backups\weekly\` every week
+  (Windows task "Old Image weekly backup", script in `...\Old Image Helper\scripts\`).
 
 ## Database safeguards (don't remove without the owner's yes)
 - `app_data_history`: before any update or delete of `app_data`, the old row is copied
