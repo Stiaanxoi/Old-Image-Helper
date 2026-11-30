@@ -891,14 +891,30 @@ async function persist(key, opts){
 
 /* Live sync: when any device writes a change, every other open tab/device
    picks it up automatically via Supabase Realtime. */
+const realtimeSeq = {};
 function subscribeRealtime(){
   sb.channel('app_data_live')
     .on('postgres_changes', { event: '*', schema: 'public', table: 'app_data' }, (payload)=>{
       const row = payload.new && Object.keys(payload.new).length ? payload.new : payload.old;
       const key = row && row.key;
       if(!key || !DB_KEYS.includes(key)) return;
-      DB[key] = (payload.eventType === 'DELETE') ? [] : (payload.new.value || []);
-      renderAll();
+      if(payload.eventType === 'DELETE'){ DB[key] = []; renderAll(); return; }
+      if(Array.isArray(payload.new.value)){
+        realtimeSeq[key] = (realtimeSeq[key] || 0) + 1;
+        DB[key] = payload.new.value;
+        renderAll();
+        return;
+      }
+      /* Supabase leaves out big values (over about 1 MB, e.g. a list with
+         many photos). Never treat that as an empty list: fetch the list
+         again, and if that read fails keep what is on screen. */
+      const seq = (realtimeSeq[key] || 0) + 1;
+      realtimeSeq[key] = seq;
+      storageGetOrFail(key).then(res=>{
+        if(!res.ok || realtimeSeq[key] !== seq) return;
+        DB[key] = Array.isArray(res.value) ? res.value : [];
+        renderAll();
+      });
     })
     .subscribe();
 }
