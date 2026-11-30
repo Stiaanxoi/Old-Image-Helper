@@ -4,6 +4,15 @@ Old Image Helper is the workshop's tracker for tools and blades, sharpening,
 stock, pneumatics, sanding papers, finishing, chairs and production.
 The owner is not a developer and asks Claude to make changes in plain language.
 
+## First step in every chat: connect to GitHub
+Before any app change, attach this repo with push access (the `add_repo` tool,
+owner `Stiaanxoi`, repo `Old-Image-Helper`, access `push`) and clone it. The link is
+per chat, so this is needed every time. If an approval prompt appears, tell the owner
+in plain words: "I need to connect to the app's files on GitHub. Please press Allow."
+If it is refused, ask the owner to say "Yes, connect to GitHub", then try once more.
+Reading also works through the GitHub connector, and the database through the
+Supabase connector; neither needs the office PC to be on.
+
 ## Ground rules (always)
 - Never delete or overwrite company data or files without asking the owner first
   and getting a clear yes. This covers database rows, files in this repo, and backups.
@@ -26,13 +35,21 @@ The owner is not a developer and asks Claude to make changes in plain language.
   each holding a JSON array. The app reads and writes with the public anon key in
   `index.html`. There is no login (the owner chose this).
 - Keep-alive: `.github/workflows/keep-supabase-awake.yml` reads the database every
-  2 days so the free Supabase project doesn't pause, and on the 1st of each month
-  commits `.keepalive` to its own `keepalive` branch (never `main`) so GitHub keeps the
-  schedule switched on. If GitHub ever emails that the schedule was disabled, re-enable
-  it under Actions → Keep Supabase awake.
-- Weekly backup: a scheduled task on the office PC saves the whole database to
-  `OneDrive\Desktop\Claude Projects\Old Image Helper\backups\weekly\` every week
-  (Windows task "Old Image weekly backup", script in `...\Old Image Helper\scripts\`).
+  2 days so the free Supabase project doesn't pause. It runs on GitHub, so the office
+  PC can be off. Every run also switches both scheduled jobs back on (GitHub switches
+  off schedules after 60 quiet days), and on the 1st of each month it commits
+  `.keepalive` to its own `keepalive` branch (never `main`).
+- Weekly cloud backup: `.github/workflows/weekly-backup.yml`, Mondays 09:43 SA time, on
+  GitHub (PC can be off). Saves all of `app_data` as a download kept 90 days:
+  Actions → Weekly backup → a run → Artifacts → `old-image-backup-<date>`.
+  It only holds what the public key can already read.
+- Alerts to the owner: if the database doesn't answer (3 tries) or a backup fails, the
+  job opens a GitHub issue with plain steps, and GitHub emails the owner. It closes itself
+  when the next run works (`.github/alert.sh`). If the owner says "the alert came",
+  check the latest runs of those two jobs and Supabase project status first.
+- PC backup (extra copy, only when the office PC is on): Windows task
+  "Old Image weekly backup" saves to
+  `OneDrive\Desktop\Claude Projects\Old Image Helper\backups\weekly\`.
 
 ## Database safeguards (don't remove without the owner's yes)
 - `app_data_history`: before any update or delete of `app_data`, the old row is copied

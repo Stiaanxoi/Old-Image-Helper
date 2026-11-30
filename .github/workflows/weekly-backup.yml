@@ -1,0 +1,96 @@
+# Weekly backup of all Old Image Helper data, made on GitHub's computers so the
+# office PC can be off. Each backup is a download kept for 90 days under
+# Actions → Weekly backup → (a run) → Artifacts. The PC also keeps its own copies
+# when it is on.
+#
+# The backup only holds what the app already shows publicly (read with the app's
+# public key), so it adds no new exposure.
+# If a backup fails or looks empty, the owner gets an email alert (GitHub issue).
+name: Weekly backup
+
+on:
+  schedule:
+    - cron: "43 7 * * 1"     # Mondays 09:43 South African time
+  workflow_dispatch:          # run it by hand from the Actions tab
+
+permissions:
+  contents: read
+  actions: write    # switch the scheduled jobs back on
+  issues: write     # email alert to the owner
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download all data from Supabase
+        id: fetch
+        run: |
+          KEY=$(grep -oP "SUPABASE_ANON_KEY = '\K[^']+" index.html)
+          DAY=$(date -u +%Y-%m-%d)
+          echo "day=$DAY" >> "$GITHUB_OUTPUT"
+          mkdir -p backup
+          for try in 1 2 3; do
+            CODE=$(curl -s -o "backup/app_data-$DAY.json" -w '%{http_code}' --max-time 120 \
+              "https://qkrzhfwiodyuovrposop.supabase.co/rest/v1/app_data?select=*" \
+              -H "apikey: $KEY" -H "Authorization: Bearer $KEY")
+            echo "Try $try: Supabase answered HTTP $CODE"
+            [ "$CODE" = "200" ] && break
+            sleep 60
+          done
+          [ "$CODE" = "200" ] || exit 1
+          # Sanity check: the main lists must be there and the tool list not empty.
+          python3 - "backup/app_data-$DAY.json" <<'PY'
+          import json, sys
+          rows = {r["key"]: r["value"] for r in json.load(open(sys.argv[1]))}
+          for key in ("items", "logs"):
+              if key not in rows:
+                  sys.exit(f"The backup is missing the '{key}' list.")
+          if not rows["items"]:
+              sys.exit("The tool list came back empty.")
+          for k, v in sorted(rows.items()):
+              print(f"{k}: {len(v) if isinstance(v, list) else 'not a list'} records")
+          PY
+
+      - name: Keep the backup (90 days)
+        uses: actions/upload-artifact@v4
+        with:
+          name: old-image-backup-${{ steps.fetch.outputs.day }}
+          path: backup/
+          retention-days: 90
+          if-no-files-found: error
+
+      - name: Clear the alert (backup worked)
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: 'bash .github/alert.sh close "Old Image app: the weekly backup did not work"'
+
+      - name: Email the owner an alert (backup did not work)
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > alert.md <<'EOF'
+          @Stiaanxoi This week's automatic backup of the Old Image app did not work.
+
+          **What this means:** nothing is lost. Older backups are still kept, and every change is also saved in the database's own history. The most likely cause is that the database is paused or briefly down.
+
+          **What to do:**
+          1. Open the Old Image app. If it shows your tools and you can save, the backup will most likely work next Monday, and this message will close by itself.
+          2. If the app is empty or can't save, go to https://supabase.com/dashboard, open **Old Image Helper** and click **Resume project** if it says Paused.
+          3. If this message is still open after next Monday, open Claude, go to the **Old Image Helper** project, start a new chat and say: "The weekly backup alert came. Please check and fix it."
+          EOF
+          bash .github/alert.sh open "Old Image app: the weekly backup did not work" alert.md
+
+      - name: Switch the scheduled jobs back on (stops GitHub's 60-day switch-off)
+        if: always()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for wf in keep-supabase-awake.yml weekly-backup.yml; do
+            gh api -X PUT "repos/${GITHUB_REPOSITORY}/actions/workflows/$wf/enable" \
+              && echo "$wf: on" || echo "$wf: could not switch on"
+          done

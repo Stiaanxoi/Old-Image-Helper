@@ -1,16 +1,25 @@
 # Keeps the Old Image Helper database (Supabase free plan) from pausing.
-# Supabase pauses free projects after ~7 days without activity, so this
-# reads from the database every 2 days. If the read fails (e.g. the project
-# is already paused), the run fails and GitHub emails the repo owner.
+# Supabase pauses free projects after about 7 quiet days, so this reads from the
+# database every 2 days. It runs on GitHub's computers, so the office PC can be off.
+#
+# If the database can't be reached (3 tries), the owner gets an email alert
+# (a GitHub issue) with plain steps. The alert closes itself once it works again.
+#
+# GitHub switches off schedules in public repos after 60 days without activity.
+# Two things stop that: every run switches both scheduled jobs back on, and on the
+# 1st of each month a tiny commit goes to the separate "keepalive" branch
+# (never to main, so the live app is never touched).
 name: Keep Supabase awake
 
 on:
   schedule:
     - cron: "17 4 */2 * *"   # every 2 days, 06:17 South African time
-  workflow_dispatch:          # lets you run it by hand from the Actions tab
+  workflow_dispatch:          # run it by hand from the Actions tab
 
 permissions:
-  contents: write
+  contents: write   # heartbeat commit to the keepalive branch
+  actions: write    # switch the scheduled jobs back on
+  issues: write     # email alert to the owner
 
 jobs:
   ping:
@@ -18,20 +27,58 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Read from Supabase
+      - name: Read from Supabase (3 tries)
+        id: ping
         run: |
           KEY=$(grep -oP "SUPABASE_ANON_KEY = '\K[^']+" index.html)
-          CODE=$(curl -s -o /dev/null -w '%{http_code}' \
-            "https://qkrzhfwiodyuovrposop.supabase.co/rest/v1/app_data?select=key&limit=1" \
-            -H "apikey: $KEY" -H "Authorization: Bearer $KEY")
-          echo "Supabase answered HTTP $CODE"
-          test "$CODE" = "200"
+          for try in 1 2 3; do
+            CODE=$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 \
+              "https://qkrzhfwiodyuovrposop.supabase.co/rest/v1/app_data?select=key&limit=1" \
+              -H "apikey: $KEY" -H "Authorization: Bearer $KEY")
+            echo "Try $try: Supabase answered HTTP $CODE"
+            [ "$CODE" = "200" ] && exit 0
+            sleep 60
+          done
+          exit 1
 
-      # GitHub switches off schedules in repos with no activity for 60 days.
-      # A tiny commit on the 1st of each month keeps this one running. It goes to
-      # its own "keepalive" branch, so the live app (main) is never touched.
+      - name: Clear the alert (it works)
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: 'bash .github/alert.sh close "Old Image app: the database is not answering"'
+
+      - name: Email the owner an alert (it does not work)
+        if: failure() && steps.ping.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > alert.md <<'EOF'
+          @Stiaanxoi The Old Image app's database did not answer this morning's automatic check.
+
+          **What this means:** the app may open but show no tools, or say "Could not save". Your data is not lost.
+
+          **What to do:**
+          1. Open the Old Image app. If your tools show and you can save, it was a short hiccup. Nothing to do. This message will close by itself within 2 days.
+          2. If the app is empty or can't save, go to https://supabase.com/dashboard and log in with the business email.
+          3. Click the project **Old Image Helper**. If it says **Paused**, click **Resume project** and wait about 5 minutes. Then reload the app (Ctrl+Shift+R).
+          4. Still stuck? Open Claude, go to the **Old Image Helper** project, start a new chat and say: "The app's database alert came. Please check and fix it."
+          EOF
+          bash .github/alert.sh open "Old Image app: the database is not answering" alert.md
+
+      - name: Switch the scheduled jobs back on (stops GitHub's 60-day switch-off)
+        if: always()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for wf in keep-supabase-awake.yml weekly-backup.yml; do
+            gh api -X PUT "repos/${GITHUB_REPOSITORY}/actions/workflows/$wf/enable" \
+              && echo "$wf: on" || echo "$wf: could not switch on (not found yet?)"
+          done
+
       - name: Monthly heartbeat commit
-        if: github.event_name == 'schedule'
+        if: always() && github.event_name == 'schedule'
+        continue-on-error: true
         run: |
           if [ "$(date -u +%d)" = "01" ]; then
             git config user.name "keepalive-bot"
